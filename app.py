@@ -320,6 +320,15 @@ def scenario_file_name(scenario_name: str) -> str:
     return f"instanter_assets_{safe or 'scenario'}.pdf"
 
 
+def scenario_display_name(scenario_number: int | None, scenario_name: str) -> str:
+    if scenario_number is None:
+        return scenario_name
+    default_name = f"Scenario {scenario_number}"
+    if scenario_name.strip() == default_name:
+        return default_name
+    return scenario_name
+
+
 def current_scenario_payload(asset_names: list[str]) -> dict[str, object]:
     return {
         "horizon_years": st.session_state.get("horizon_years", 5),
@@ -543,6 +552,12 @@ with st.sidebar:
                     )
                 )
 
+        st.text_input(
+            "Analysis name",
+            value="",
+            placeholder="Example: Base case, automation option, conservative case",
+            key="analysis_name",
+        )
         if st.button("Run Analysis", type="primary", width="stretch"):
             st.session_state["run_analysis_requested"] = True
 
@@ -621,7 +636,8 @@ if st.session_state.pop("run_analysis_requested", False):
         except Exception:
             engine = None
     scenario_number = next_scenario_number(engine) if engine is not None else len(st.session_state["generated_scenarios"]) + 1
-    scenario_name = f"Scenario {scenario_number}"
+    entered_name = str(st.session_state.get("analysis_name", "")).strip()
+    scenario_name = entered_name or f"Scenario {scenario_number}"
     payload = current_scenario_payload(asset_keys)
     payload["scenario_number"] = scenario_number
     payload["scenario_name"] = scenario_name
@@ -715,7 +731,10 @@ if database_url and dependencies_available():
 if db_scenarios:
     st.caption("All generated asset scenarios saved in Neon/Postgres")
     for row in db_scenarios:
-        label = f"Scenario {row.get('scenario_number') or row['id']}"
+        scenario_number = row.get("scenario_number")
+        if scenario_number is None:
+            scenario_number = row["id"]
+        label = scenario_display_name(int(scenario_number), str(row["scenario_name"]))
         cols = st.columns([1.4, 1.1, 1])
         with cols[0]:
             st.write(f"**{label}**")
@@ -737,7 +756,9 @@ elif st.session_state["generated_scenarios"]:
     for scenario in st.session_state["generated_scenarios"]:
         cols = st.columns([1.4, 1.1, 1])
         with cols[0]:
-            st.write(f"**{scenario['scenario_name']}**")
+            st.write(
+                f"**{scenario_display_name(int(scenario['scenario_number']), str(scenario['scenario_name']))}**"
+            )
         with cols[1]:
             st.caption("Current session")
         with cols[2]:
