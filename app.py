@@ -673,7 +673,6 @@ st.dataframe(
     width="stretch",
     hide_index=True,
 )
-st.caption("PI (Profitability Index) = present value of future cash flows per dollar invested. Useful to compare assets that require very different amounts of capital, since NPV alone favors the biggest investment, not the most efficient one.")
 
 tab_cash, tab_cumulative, tab_npv, tab_roi, tab_payback = st.tabs(
     ["Cash Flow", "Cumulative Cash Flow", "NPV", "ROI", "Payback"]
