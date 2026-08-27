@@ -239,9 +239,8 @@ def recommend_assets(comparison: pd.DataFrame) -> dict[str, float | str | bool]:
         "npv_gap": npv_gap,
         "meets_required_return": meets_required_return,
         "reason": (
-            "higher NPV after capex, operating cash flows, tax, and residual value. "
-            "NPV ranks projects by total value created, not value per dollar invested - "
-            "check IRR and the Profitability Index if the assets require very different "
-            "amounts of capital."
+            "highest expected value after purchase cost, yearly benefits, yearly costs, "
+            "taxes, and expected resale value. If two assets need very different levels "
+            "of investment, also compare ROI, payback, and Profitability Index."
         ),
     }

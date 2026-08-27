@@ -172,7 +172,7 @@ def _insight_table(insights: list[dict[str, str]], styles: dict[str, ParagraphSt
     for item in insights:
         is_warning = bool(item.get("warning"))
         metric_color = "#b45309" if is_warning else "#0f766e"
-        title_text = item["title"] + (" (Does not meet required return)" if is_warning else "")
+        title_text = item["title"] + (" (Still loses money)" if is_warning else "")
         body_html = f'<font color="#b45309"><b>{item["body"]}</b></font>' if is_warning else item["body"]
         cells.append(
             [
