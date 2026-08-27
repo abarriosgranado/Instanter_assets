@@ -30,23 +30,64 @@ st.set_page_config(
 CUSTOM_CSS = """
 <style>
 :root {
-  --primary: #155e75;
-  --accent: #0f766e;
-  --ink: #17202a;
-  --muted: #5f6f7a;
+  --primary: #102a43;
+  --accent: #0f8b78;
+  --accent-strong: #0f766e;
+  --gold: #d99a22;
+  --ink: #111827;
+  --muted: #64748b;
+  --soft: #f6f8fb;
   --surface: #ffffff;
-  --line: #d8e1e7;
+  --line: #dde5ec;
+}
+.stApp {
+  background:
+    linear-gradient(180deg, #ffffff 0%, #f7fafc 44%, #f3f6f8 100%);
 }
 .main .block-container {
-  padding-top: 2rem;
+  padding-top: 2.4rem;
   padding-bottom: 3rem;
-  max-width: 1280px;
+  max-width: 1320px;
 }
 section[data-testid="stSidebar"] {
-  width: 430px !important;
+  width: 455px !important;
+  background: #edf1f5;
+  border-right: 1px solid #d7e0e7;
 }
 section[data-testid="stSidebar"] > div:first-child {
-  width: 430px !important;
+  width: 455px !important;
+  padding-top: 1.5rem;
+}
+section[data-testid="stSidebar"] details {
+  background: #ffffff;
+  border: 1px solid #d6dee6;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(16, 42, 67, 0.06);
+  overflow: hidden;
+}
+section[data-testid="stSidebar"] details summary {
+  font-weight: 760;
+  color: var(--ink);
+}
+section[data-testid="stSidebar"] hr {
+  border-color: #d8e0e7;
+  margin: 1.45rem 0;
+}
+div[data-testid="stNumberInput"] input,
+div[data-testid="stTextInput"] input {
+  border-radius: 9px;
+  border-color: #dce4ea;
+  background: #ffffff;
+}
+div[data-testid="stButton"] button,
+div[data-testid="stDownloadButton"] button {
+  border-radius: 9px;
+  min-height: 2.7rem;
+  font-weight: 760;
+}
+div[data-testid="stButton"] button[kind="primary"] {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
 }
 div[data-testid="stMetric"] {
   background: var(--surface);
@@ -61,47 +102,101 @@ h1, h2, h3 {
 }
 .hero {
   position: relative;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 1rem;
-  margin-bottom: 1.2rem;
-  padding-right: 8rem;
+  border: 1px solid #dbe5ec;
+  border-radius: 14px;
+  padding: 2rem 2.2rem;
+  margin-bottom: 1.45rem;
+  overflow: hidden;
+  background:
+    linear-gradient(135deg, rgba(15, 139, 120, 0.12) 0%, rgba(255, 255, 255, 0.94) 42%, rgba(246, 248, 251, 0.98) 100%);
+  box-shadow: 0 18px 45px rgba(16, 42, 67, 0.08);
 }
 .hero-title {
-  font-size: 2.2rem;
-  font-weight: 760;
+  max-width: 880px;
+  font-size: 2.55rem;
+  line-height: 1.08;
+  font-weight: 820;
   color: var(--ink);
 }
 .hero-subtitle {
   max-width: 820px;
   color: var(--muted);
-  font-size: 1rem;
+  font-size: 1.03rem;
   line-height: 1.5;
+  margin-top: 0.75rem;
+}
+.hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.8rem;
+  color: var(--accent-strong);
+  font-size: 0.78rem;
+  font-weight: 850;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 .brand-mark {
   position: absolute;
-  top: 0.1rem;
-  right: 0;
+  top: 1.6rem;
+  right: 2rem;
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  color: var(--accent);
+  color: var(--accent-strong);
   font-weight: 800;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
 }
 .brand-mark svg {
-  width: 56px;
-  height: 56px;
+  width: 62px;
+  height: 62px;
+}
+.metric-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1.15rem 1.2rem;
+  box-shadow: 0 12px 30px rgba(16, 42, 67, 0.07);
+  min-height: 118px;
+}
+.metric-label {
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 760;
+  margin-bottom: 0.7rem;
+}
+.metric-value {
+  color: var(--ink);
+  font-size: 2rem;
+  line-height: 1.1;
+  font-weight: 820;
+}
+.section-title {
+  margin: 1.65rem 0 0.85rem;
+  color: var(--ink);
+  font-size: 1.75rem;
+  line-height: 1.15;
+  font-weight: 820;
 }
 .recommendation {
   background: #eef8f7;
   border: 1px solid #b9e4de;
-  border-radius: 8px;
-  padding: 1.1rem 1.2rem;
-  min-height: 155px;
+  border-radius: 12px;
+  padding: 1.25rem 1.35rem;
+  min-height: 245px;
+  box-shadow: 0 14px 34px rgba(15, 118, 110, 0.10);
 }
 .recommendation.warning {
   background: #fdf3e3;
   border: 1px solid #f0c465;
+}
+.insight-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1.25rem 1.35rem;
+  min-height: 245px;
+  box-shadow: 0 12px 30px rgba(16, 42, 67, 0.06);
 }
 .insight-flag {
   display: inline-block;
@@ -117,21 +212,42 @@ h1, h2, h3 {
 }
 .insight-title {
   color: var(--ink);
-  font-weight: 760;
-  font-size: 1rem;
-  margin-bottom: 0.6rem;
+  font-weight: 820;
+  font-size: 1.05rem;
+  margin-bottom: 0.85rem;
 }
 .insight-metric {
-  color: var(--accent);
-  font-size: 1.8rem;
+  color: var(--accent-strong);
+  font-size: 2.05rem;
   line-height: 1.15;
-  font-weight: 780;
+  font-weight: 850;
   margin-bottom: 0.8rem;
 }
 .insight-body {
   color: var(--muted);
   font-size: 0.95rem;
   line-height: 1.45;
+}
+div[data-testid="stDataFrame"] {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 10px 26px rgba(16, 42, 67, 0.05);
+}
+button[data-baseweb="tab"] {
+  font-weight: 760;
+}
+@media (max-width: 900px) {
+  .hero {
+    padding: 1.4rem;
+  }
+  .hero-title {
+    font-size: 2rem;
+  }
+  .brand-mark {
+    position: static;
+    margin-bottom: 1rem;
+  }
 }
 </style>
 """
@@ -157,6 +273,28 @@ def pi_label(value: float | None) -> str:
     if value is None or pd.isna(value):
         return "n/a"
     return f"{value:.2f}x"
+
+
+def metric_card(label: str, value: str) -> str:
+    return f"""
+<div class="metric-card">
+  <div class="metric-label">{escape(label)}</div>
+  <div class="metric-value">{escape(value)}</div>
+</div>
+"""
+
+
+def insight_card(card: dict[str, str], highlighted: bool = False) -> str:
+    card_class = "recommendation warning" if card.get("warning") else "recommendation" if highlighted else "insight-card"
+    flag_html = '<div class="insight-flag">Does not meet required return</div>' if card.get("warning") else ""
+    return f"""
+<div class="{card_class}">
+  <div class="insight-title">{escape(card["title"])}</div>
+  <div class="insight-metric">{escape(card["metric"])}</div>
+  <div class="insight-body">{escape(card["body"])}</div>
+  {flag_html}
+</div>
+"""
 
 
 def asset_label(index: int) -> str:
@@ -425,9 +563,10 @@ st.markdown(
     </svg>
     <span>INSTANTER ASSETS</span>
   </div>
-  <div class="hero-title">INSTANTER ASSETS<br>The Fixed Asset Investment Decision Tool</div>
+  <div class="hero-eyebrow">Capital allocation simulator</div>
+  <div class="hero-title">The Fixed Asset Investment Decision Tool</div>
   <div class="hero-subtitle">
-    A flexible decision simulator for comparing fixed asset acquisition alternatives over time.
+    Compare acquisition alternatives through NPV, cash flow, ROI, IRR, profitability index and payback.
   </div>
 </div>
 """,
@@ -496,35 +635,17 @@ metric_columns = st.columns(len(top_metrics))
 for column, (_, row) in zip(metric_columns, top_metrics.iterrows()):
     asset_short = str(row["asset"]).split(":")[0]
     with column:
-        st.metric(f"{asset_short} NPV", usd(float(row["npv"])))
+        st.markdown(metric_card(f"{asset_short} NPV", usd(float(row["npv"]))), unsafe_allow_html=True)
 
-st.subheader("Summary Findings & Insights")
+st.markdown('<div class="section-title">Summary Findings & Insights</div>', unsafe_allow_html=True)
 insight_columns = st.columns(3)
 with insight_columns[0]:
-    card = insights[0]
-    card_class = "recommendation warning" if card.get("warning") else "recommendation"
-    flag_html = (
-        '<div class="insight-flag">Does not meet required return</div>' if card.get("warning") else ""
-    )
-    st.markdown(
-        f"""
-<div class="{card_class}">
-  <div class="insight-title">{escape(card["title"])}</div>
-  <div class="insight-metric">{escape(card["metric"])}</div>
-  <div class="insight-body">{escape(card["body"])}</div>
-  {flag_html}
-</div>
-""",
-        unsafe_allow_html=True,
-    )
+    st.markdown(insight_card(insights[0], highlighted=True), unsafe_allow_html=True)
 for column, card in zip(insight_columns[1:], insights[1:]):
     with column:
-        with st.container(border=True):
-            st.markdown(f"### {card['title']}")
-            st.markdown(f"## {card['metric']}")
-            st.write(card["body"])
+        st.markdown(insight_card(card), unsafe_allow_html=True)
 
-st.subheader("Comparative KPIs")
+st.markdown('<div class="section-title">Comparative KPIs</div>', unsafe_allow_html=True)
 kpi_table = comparison.copy()
 kpi_table["initial_investment"] = kpi_table["initial_investment"].map(usd)
 kpi_table["total_cash_benefit"] = kpi_table["total_cash_benefit"].map(usd)
