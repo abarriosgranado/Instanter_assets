@@ -1,0 +1,623 @@
+from __future__ import annotations
+
+from html import escape
+
+import altair as alt
+import pandas as pd
+import streamlit as st
+
+from instanter_assets.finance_model import AssetAssumption, ModelInputs, build_assets_model
+from instanter_assets.reporting import build_asset_report_pdf
+from instanter_assets.storage import (
+    dependencies_available,
+    engine_from_url,
+    list_scenarios,
+    load_scenario_pdf,
+    next_scenario_number,
+    save_scenario,
+)
+
+
+SCENARIO_COLORS = ["#4b5563", "#0f766e", "#c2410c", "#2563eb", "#9333ea", "#ca8a04", "#be123c", "#0891b2"]
+
+
+st.set_page_config(
+    page_title="INSTANTER ASSETS | The Fixed Asset Investment Decision Tool",
+    layout="wide",
+)
+
+
+CUSTOM_CSS = """
+<style>
+:root {
+  --primary: #155e75;
+  --accent: #0f766e;
+  --ink: #17202a;
+  --muted: #5f6f7a;
+  --surface: #ffffff;
+  --line: #d8e1e7;
+}
+.main .block-container {
+  padding-top: 2rem;
+  padding-bottom: 3rem;
+  max-width: 1280px;
+}
+section[data-testid="stSidebar"] {
+  width: 430px !important;
+}
+section[data-testid="stSidebar"] > div:first-child {
+  width: 430px !important;
+}
+div[data-testid="stMetric"] {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 1rem 1rem 0.85rem;
+  box-shadow: 0 1px 2px rgba(20, 40, 55, 0.06);
+}
+h1, h2, h3 {
+  color: var(--ink);
+  letter-spacing: 0;
+}
+.hero {
+  position: relative;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 1rem;
+  margin-bottom: 1.2rem;
+  padding-right: 8rem;
+}
+.hero-title {
+  font-size: 2.2rem;
+  font-weight: 760;
+  color: var(--ink);
+}
+.hero-subtitle {
+  max-width: 820px;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.brand-mark {
+  position: absolute;
+  top: 0.1rem;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--accent);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.brand-mark svg {
+  width: 56px;
+  height: 56px;
+}
+.recommendation {
+  background: #eef8f7;
+  border: 1px solid #b9e4de;
+  border-radius: 8px;
+  padding: 1.1rem 1.2rem;
+  min-height: 155px;
+}
+.recommendation.warning {
+  background: #fdf3e3;
+  border: 1px solid #f0c465;
+}
+.insight-flag {
+  display: inline-block;
+  margin-top: 0.7rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 4px;
+  background: #f0c465;
+  color: #4a3200;
+  font-weight: 780;
+  font-size: 0.75rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.insight-title {
+  color: var(--ink);
+  font-weight: 760;
+  font-size: 1rem;
+  margin-bottom: 0.6rem;
+}
+.insight-metric {
+  color: var(--accent);
+  font-size: 1.8rem;
+  line-height: 1.15;
+  font-weight: 780;
+  margin-bottom: 0.8rem;
+}
+.insight-body {
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+</style>
+"""
+
+
+def usd(value: float) -> str:
+    return f"${value:,.0f}"
+
+
+def pct(value: float | None) -> str:
+    if value is None or pd.isna(value):
+        return "n/a"
+    return f"{value:.1%}"
+
+
+def payback_label(value: float | None) -> str:
+    if value is None or pd.isna(value):
+        return "n/a"
+    return f"{value:.1f} years"
+
+
+def pi_label(value: float | None) -> str:
+    if value is None or pd.isna(value):
+        return "n/a"
+    return f"{value:.2f}x"
+
+
+def asset_label(index: int) -> str:
+    return f"Asset {chr(ord('A') + index)}"
+
+
+def database_url_from_secrets() -> str | None:
+    try:
+        connections = st.secrets.get("connections", {})
+        neon = connections.get("neon", {})
+        return neon.get("url")
+    except Exception:
+        return None
+
+
+@st.cache_resource(show_spinner=False)
+def cached_database_engine(database_url: str):
+    return engine_from_url(database_url)
+
+
+def scenario_file_name(scenario_name: str) -> str:
+    safe = "".join(char.lower() if char.isalnum() else "_" for char in scenario_name).strip("_")
+    return f"instanter_assets_{safe or 'scenario'}.pdf"
+
+
+def current_scenario_payload(asset_names: list[str]) -> dict[str, object]:
+    return {
+        "horizon_years": st.session_state.get("horizon_years", 5),
+        "discount_rate_pct": st.session_state.get("discount_rate_pct", 10.0),
+        "tax_rate_pct": st.session_state.get("tax_rate_pct", 25.0),
+        "asset_count": len(asset_names),
+        "assets": {
+            asset_key: {
+                "display_name": st.session_state.get(f"{asset_key}_display_name", ""),
+                "purchase_price": st.session_state.get(f"{asset_key}_purchase_price", 100_000.0),
+                "implementation_cost": st.session_state.get(f"{asset_key}_implementation_cost", 0.0),
+                "useful_life_years": st.session_state.get(f"{asset_key}_useful_life_years", 5),
+                "annual_revenue_uplift": st.session_state.get(f"{asset_key}_annual_revenue_uplift", 40_000.0),
+                "annual_cost_savings": st.session_state.get(f"{asset_key}_annual_cost_savings", 15_000.0),
+                "annual_maintenance_cost": st.session_state.get(f"{asset_key}_annual_maintenance_cost", 8_000.0),
+                "residual_value": st.session_state.get(f"{asset_key}_residual_value", 10_000.0),
+            }
+            for asset_key in asset_names
+        },
+    }
+
+
+def insight_cards(
+    comparison: pd.DataFrame,
+    recommendation: dict[str, float | str],
+    discount_rate_pct: float,
+) -> list[dict[str, str]]:
+    winner = str(recommendation["winner"])
+    runner_up = str(recommendation["runner_up"])
+    winner_row = comparison.iloc[0] if not comparison.empty else None
+    roi_text = "n/a" if winner_row is None else pct(winner_row["roi"])
+    payback_text = "n/a" if winner_row is None else payback_label(winner_row["payback_year"])
+    irr_text = "n/a" if winner_row is None else pct(winner_row["irr"])
+    meets_required_return = bool(recommendation.get("meets_required_return", True))
+
+    if winner_row is None:
+        recommendation_body = "No assets to compare yet."
+    elif meets_required_return:
+        recommendation_body = (
+            f"The model recommends {winner} because it has the strongest NPV over the "
+            f"selected horizon, and it clears the {discount_rate_pct:.1f}% required return "
+            "used in this analysis."
+        )
+    else:
+        recommendation_body = (
+            f"{winner} is the strongest option compared, but its NPV is still negative "
+            f"({usd(float(winner_row['npv']))}) at a {discount_rate_pct:.1f}% required return. "
+            "Being the best available option does not mean it clears the bar - at these "
+            "assumptions, every option compared destroys value rather than creating it."
+        )
+
+    return [
+        {
+            "title": "Investment Recommendation",
+            "metric": winner,
+            "body": recommendation_body,
+            "warning": not meets_required_return,
+        },
+        {
+            "title": "Financial Impact",
+            "metric": usd(float(recommendation.get("npv_gap", 0.0))),
+            "body": f"NPV gap is shown versus {runner_up}. The calculation includes capex, operating cash flow, tax, and residual value.",
+        },
+        {
+            "title": "Return Profile",
+            "metric": f"{roi_text} ROI",
+            "body": f"IRR is {irr_text}; estimated payback for the recommended asset is {payback_text}.",
+        },
+    ]
+
+
+def chart_line(df: pd.DataFrame, metric: str, title: str, value_title: str) -> alt.Chart:
+    asset_order = sorted(df["asset_short"].unique())
+    return (
+        alt.Chart(df)
+        .mark_line(point=True, strokeWidth=3)
+        .encode(
+            x=alt.X("year_label:N", title=None, sort=alt.SortField("year", order="ascending")),
+            y=alt.Y(f"{metric}:Q", title=value_title),
+            color=alt.Color(
+                "asset_short:N",
+                title="Asset",
+                scale=alt.Scale(domain=asset_order, range=SCENARIO_COLORS[: len(asset_order)]),
+            ),
+            tooltip=[
+                alt.Tooltip("asset:N", title="Asset"),
+                alt.Tooltip("year_label:N", title="Year"),
+                alt.Tooltip(f"{metric}:Q", title=value_title, format=",.0f"),
+            ],
+        )
+        .properties(height=320, title=title)
+    )
+
+
+def bar_chart(df: pd.DataFrame, metric: str, title: str, value_title: str, fmt: str) -> alt.Chart:
+    return (
+        alt.Chart(df)
+        .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+        .encode(
+            x=alt.X("asset_short:N", title=None, sort=None),
+            y=alt.Y(f"{metric}:Q", title=value_title),
+            color=alt.Color("asset_short:N", legend=None, scale=alt.Scale(scheme="tableau10")),
+            tooltip=[
+                alt.Tooltip("asset:N", title="Asset"),
+                alt.Tooltip(f"{metric}:Q", title=value_title, format=fmt),
+            ],
+        )
+        .properties(height=300, title=title)
+    )
+
+
+st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+
+with st.sidebar:
+    with st.expander("Actual Assumptions", expanded=True):
+        st.subheader("Time Horizon (Years)")
+        horizon_years = st.slider("Investment horizon", 1, 30, 5, 1, format="%d years", key="horizon_years")
+
+        st.divider()
+        st.subheader("Finance")
+        discount_rate_pct = st.slider("Discount rate", 0.0, 30.0, 10.0, 0.5, format="%.1f%%", key="discount_rate_pct")
+        tax_rate_pct = st.slider("Tax rate", 0.0, 50.0, 25.0, 1.0, format="%.0f%%", key="tax_rate_pct")
+
+    st.divider()
+    with st.expander("Assets Being Compared", expanded=True):
+        st.subheader("How many assets?")
+        asset_count = st.number_input("Assets being analyzed", 2, 8, 2, 1, key="asset_count")
+        asset_keys = [asset_label(index) for index in range(int(asset_count))]
+        default_names = {"Asset A": "Production Equipment", "Asset B": "Automation System"}
+
+        assets: list[AssetAssumption] = []
+        for asset_key in asset_keys:
+            default_name = default_names.get(asset_key, "")
+            with st.container(border=True):
+                display_name = st.text_input(
+                    f"{asset_key}: asset name",
+                    value=default_name,
+                    key=f"{asset_key}_display_name",
+                    placeholder="Write asset name",
+                )
+                st.caption("Acquisition")
+                purchase_price = st.number_input(
+                    "Purchase price (USD)",
+                    0.0,
+                    50_000_000.0,
+                    100_000.0 if asset_key == "Asset A" else 140_000.0,
+                    10_000.0,
+                    key=f"{asset_key}_purchase_price",
+                )
+                implementation_cost = st.number_input(
+                    "Implementation cost (USD)",
+                    0.0,
+                    10_000_000.0,
+                    0.0,
+                    5_000.0,
+                    key=f"{asset_key}_implementation_cost",
+                )
+                useful_life_years = st.slider(
+                    "Useful life (years)",
+                    1,
+                    30,
+                    5,
+                    1,
+                    key=f"{asset_key}_useful_life_years",
+                )
+                st.caption("Annual economics")
+                annual_revenue_uplift = st.number_input(
+                    "Annual revenue uplift (USD)",
+                    0.0,
+                    20_000_000.0,
+                    40_000.0 if asset_key == "Asset A" else 55_000.0,
+                    5_000.0,
+                    key=f"{asset_key}_annual_revenue_uplift",
+                )
+                annual_cost_savings = st.number_input(
+                    "Annual cost savings (USD)",
+                    0.0,
+                    20_000_000.0,
+                    15_000.0 if asset_key == "Asset A" else 25_000.0,
+                    5_000.0,
+                    key=f"{asset_key}_annual_cost_savings",
+                )
+                annual_maintenance_cost = st.number_input(
+                    "Annual maintenance cost (USD)",
+                    0.0,
+                    20_000_000.0,
+                    8_000.0 if asset_key == "Asset A" else 15_000.0,
+                    2_000.0,
+                    key=f"{asset_key}_annual_maintenance_cost",
+                )
+                residual_value = st.number_input(
+                    "Residual value at exit (USD)",
+                    0.0,
+                    50_000_000.0,
+                    10_000.0 if asset_key == "Asset A" else 20_000.0,
+                    5_000.0,
+                    key=f"{asset_key}_residual_value",
+                )
+
+                assets.append(
+                    AssetAssumption(
+                        key=asset_key,
+                        name=display_name or asset_key,
+                        purchase_price=float(purchase_price),
+                        implementation_cost=float(implementation_cost),
+                        useful_life_years=int(useful_life_years),
+                        annual_revenue_uplift=float(annual_revenue_uplift),
+                        annual_cost_savings=float(annual_cost_savings),
+                        annual_maintenance_cost=float(annual_maintenance_cost),
+                        residual_value=float(residual_value),
+                    )
+                )
+
+        if st.button("Run Analysis", type="primary", width="stretch"):
+            st.session_state["run_analysis_requested"] = True
+
+    st.divider()
+    with st.expander("Database / Neon", expanded=False):
+        database_url = database_url_from_secrets()
+        if not dependencies_available():
+            st.warning("Database packages are missing. Install requirements and restart Streamlit.")
+        elif not database_url:
+            st.warning("Neon is not configured yet. Add your database URL to `.streamlit/secrets.toml`.")
+        else:
+            try:
+                engine = cached_database_engine(database_url)
+                st.success("Connected to Neon Postgres.")
+            except Exception as exc:
+                st.error(f"Could not connect to Neon: {exc}")
+
+
+st.markdown(
+    """
+<div class="hero">
+  <div class="brand-mark" aria-label="Instanter Assets logo">
+    <svg viewBox="0 0 64 64" role="img" aria-hidden="true" focusable="false">
+      <g transform="rotate(180 32 32)">
+        <path d="M24 3 48 24 38 24 48 61 16 32 28 32 24 3Z" fill="#10b981"/>
+        <path d="M31 9 37 29 28 29 39 53" fill="none" stroke="#ffffff" stroke-width="4.2" stroke-linecap="square" stroke-linejoin="miter"/>
+      </g>
+    </svg>
+    <span>INSTANTER ASSETS</span>
+  </div>
+  <div class="hero-title">INSTANTER ASSETS<br>The Fixed Asset Investment Decision Tool</div>
+  <div class="hero-subtitle">
+    A flexible decision simulator for comparing fixed asset acquisition alternatives over time.
+  </div>
+</div>
+""",
+    unsafe_allow_html=True,
+)
+
+
+inputs = ModelInputs(
+    horizon_years=int(horizon_years),
+    discount_rate=float(discount_rate_pct) / 100.0,
+    tax_rate=float(tax_rate_pct) / 100.0,
+)
+model = build_assets_model(inputs, assets)
+comparison = model["comparison"].copy()
+recommendation = model["recommendation"]
+insights = insight_cards(comparison, recommendation, float(discount_rate_pct))
+
+cash_flow_rows = []
+for asset_key, df in model["cash_flows"].items():
+    display = next((asset.name for asset in assets if asset.key == asset_key), asset_key)
+    asset_df = df.copy()
+    asset_df["asset_short"] = asset_key
+    asset_df["asset"] = f"{asset_key}: {display}"
+    cash_flow_rows.append(asset_df)
+cash_flow_plot = pd.concat(cash_flow_rows, ignore_index=True)
+cash_flow_plot["year_label"] = "Year " + cash_flow_plot["year"].astype(str)
+
+chart_metrics = comparison.copy()
+chart_metrics["asset_short"] = chart_metrics["asset"].str.extract(r"^(Asset [A-Z])")
+chart_metrics["roi_percent"] = pd.to_numeric(chart_metrics["roi"], errors="coerce").fillna(0.0) * 100
+payback_chart_metrics = chart_metrics.dropna(subset=["payback_year"])
+
+if "generated_scenarios" not in st.session_state:
+    st.session_state["generated_scenarios"] = []
+
+if st.session_state.pop("run_analysis_requested", False):
+    database_url = database_url_from_secrets()
+    engine = None
+    if database_url and dependencies_available():
+        try:
+            engine = cached_database_engine(database_url)
+        except Exception:
+            engine = None
+    scenario_number = next_scenario_number(engine) if engine is not None else len(st.session_state["generated_scenarios"]) + 1
+    scenario_name = f"Scenario {scenario_number}"
+    payload = current_scenario_payload(asset_keys)
+    payload["scenario_number"] = scenario_number
+    payload["scenario_name"] = scenario_name
+    pdf_bytes = build_asset_report_pdf(
+        scenario_name=scenario_name,
+        assumptions=payload,
+        insights=insights,
+        comparison=comparison,
+        yearly_plot=cash_flow_plot,
+    )
+    if engine is not None:
+        try:
+            save_scenario(engine, scenario_name, payload, scenario_number=scenario_number, pdf_file=pdf_bytes)
+            st.toast(f"{scenario_name} saved to Neon with PDF.")
+        except Exception:
+            st.warning(f"{scenario_name} was generated, but Neon could not save it.")
+    st.session_state["generated_scenarios"].insert(0, {"scenario_number": scenario_number, "scenario_name": scenario_name, "pdf_file": pdf_bytes})
+
+top_metrics = comparison.head(4)
+metric_columns = st.columns(len(top_metrics))
+for column, (_, row) in zip(metric_columns, top_metrics.iterrows()):
+    asset_short = str(row["asset"]).split(":")[0]
+    with column:
+        st.metric(f"{asset_short} NPV", usd(float(row["npv"])))
+
+st.subheader("Summary Findings & Insights")
+insight_columns = st.columns(3)
+with insight_columns[0]:
+    card = insights[0]
+    card_class = "recommendation warning" if card.get("warning") else "recommendation"
+    flag_html = (
+        '<div class="insight-flag">Does not meet required return</div>' if card.get("warning") else ""
+    )
+    st.markdown(
+        f"""
+<div class="{card_class}">
+  <div class="insight-title">{escape(card["title"])}</div>
+  <div class="insight-metric">{escape(card["metric"])}</div>
+  <div class="insight-body">{escape(card["body"])}</div>
+  {flag_html}
+</div>
+""",
+        unsafe_allow_html=True,
+    )
+for column, card in zip(insight_columns[1:], insights[1:]):
+    with column:
+        with st.container(border=True):
+            st.markdown(f"### {card['title']}")
+            st.markdown(f"## {card['metric']}")
+            st.write(card["body"])
+
+st.subheader("Comparative KPIs")
+kpi_table = comparison.copy()
+kpi_table["initial_investment"] = kpi_table["initial_investment"].map(usd)
+kpi_table["total_cash_benefit"] = kpi_table["total_cash_benefit"].map(usd)
+kpi_table["npv"] = kpi_table["npv"].map(usd)
+kpi_table["net_value"] = kpi_table["net_value"].map(usd)
+kpi_table["roi"] = kpi_table["roi"].map(pct)
+kpi_table["irr"] = kpi_table["irr"].map(pct)
+kpi_table["profitability_index"] = kpi_table["profitability_index"].map(pi_label)
+kpi_table["payback_year"] = kpi_table["payback_year"].map(payback_label)
+kpi_table = kpi_table.rename(
+    columns={
+        "asset": "Asset",
+        "initial_investment": "Initial investment",
+        "total_cash_benefit": "Total cash benefit",
+        "npv": "NPV",
+        "net_value": "Net value",
+        "roi": "ROI",
+        "irr": "IRR",
+        "profitability_index": "PI",
+        "payback_year": "Payback",
+    }
+)
+st.dataframe(
+    kpi_table[["Asset", "Initial investment", "Total cash benefit", "NPV", "Net value", "ROI", "IRR", "PI", "Payback"]],
+    width="stretch",
+    hide_index=True,
+)
+st.caption("PI (Profitability Index) = present value of future cash flows per dollar invested. Useful to compare assets that require very different amounts of capital, since NPV alone favors the biggest investment, not the most efficient one.")
+
+tab_cash, tab_cumulative, tab_npv, tab_roi, tab_payback = st.tabs(
+    ["Cash Flow", "Cumulative Cash Flow", "NPV", "ROI", "Payback"]
+)
+with tab_cash:
+    st.altair_chart(chart_line(cash_flow_plot, "free_cash_flow", "Annual Free Cash Flow", "Free Cash Flow"), use_container_width=True)
+with tab_cumulative:
+    st.altair_chart(chart_line(cash_flow_plot, "cumulative_cash_flow", "Cumulative Cash Flow", "Cumulative Cash Flow"), use_container_width=True)
+with tab_npv:
+    st.altair_chart(bar_chart(chart_metrics, "npv", "NPV by Asset", "NPV", "$,.0f"), use_container_width=True)
+with tab_roi:
+    st.altair_chart(bar_chart(chart_metrics, "roi_percent", "ROI by Asset", "ROI", ",.1f"), use_container_width=True)
+with tab_payback:
+    if not payback_chart_metrics.empty:
+        st.altair_chart(bar_chart(payback_chart_metrics, "payback_year", "Payback by Asset", "Payback Years", ",.1f"), use_container_width=True)
+    else:
+        st.info("No asset reaches payback within the selected horizon.")
+
+st.subheader("Run Analysis History")
+database_url = database_url_from_secrets()
+db_scenarios = []
+db_engine = None
+if database_url and dependencies_available():
+    try:
+        db_engine = cached_database_engine(database_url)
+        db_scenarios = list_scenarios(db_engine, limit=100)
+    except Exception:
+        db_scenarios = []
+
+if db_scenarios:
+    st.caption("All generated asset scenarios saved in Neon/Postgres")
+    for row in db_scenarios:
+        label = f"Scenario {row.get('scenario_number') or row['id']}"
+        cols = st.columns([1.4, 1.1, 1])
+        with cols[0]:
+            st.write(f"**{label}**")
+        with cols[1]:
+            st.caption(row["created_at"].strftime("%Y-%m-%d %H:%M"))
+        with cols[2]:
+            pdf_bytes = load_scenario_pdf(db_engine, int(row["id"])) if db_engine and row.get("has_pdf") else None
+            if pdf_bytes:
+                st.download_button(
+                    "Download PDF",
+                    data=pdf_bytes,
+                    file_name=scenario_file_name(str(row["scenario_name"])),
+                    mime="application/pdf",
+                    key=f"download_db_{row['id']}",
+                    width="stretch",
+                )
+elif st.session_state["generated_scenarios"]:
+    st.caption("Generated in this session. Configure Neon to persist history after restart.")
+    for scenario in st.session_state["generated_scenarios"]:
+        cols = st.columns([1.4, 1.1, 1])
+        with cols[0]:
+            st.write(f"**{scenario['scenario_name']}**")
+        with cols[1]:
+            st.caption("Current session")
+        with cols[2]:
+            st.download_button(
+                "Download PDF",
+                data=scenario["pdf_file"],
+                file_name=scenario_file_name(str(scenario["scenario_name"])),
+                mime="application/pdf",
+                key=f"download_session_{scenario['scenario_number']}",
+                width="stretch",
+            )
+else:
+    st.caption("No Run Analysis scenarios generated yet.")
