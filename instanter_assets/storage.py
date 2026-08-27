@@ -112,6 +112,22 @@ def list_scenarios(engine: Engine, limit: int = 25) -> list[dict[str, Any]]:
         return [dict(row) for row in rows]
 
 
+def load_scenario(engine: Engine, scenario_id: int) -> dict[str, Any] | None:
+    ensure_schema(engine)
+    with engine.begin() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT payload
+                FROM asset_scenarios
+                WHERE id = :scenario_id
+                """
+            ),
+            {"scenario_id": scenario_id},
+        ).mappings().first()
+    return None if row is None else dict(row["payload"])
+
+
 def load_scenario_pdf(engine: Engine, scenario_id: int) -> bytes | None:
     ensure_schema(engine)
     with engine.begin() as conn:

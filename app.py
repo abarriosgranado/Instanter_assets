@@ -12,6 +12,7 @@ from instanter_assets.storage import (
     dependencies_available,
     engine_from_url,
     list_scenarios,
+    load_scenario,
     load_scenario_pdf,
     next_scenario_number,
     save_scenario,
@@ -352,6 +353,34 @@ def current_scenario_payload(asset_names: list[str]) -> dict[str, object]:
     }
 
 
+def apply_scenario_payload(payload: dict[str, object]) -> None:
+    for key in ["horizon_years", "discount_rate_pct", "tax_rate_pct", "asset_count", "analysis_name"]:
+        if key in payload:
+            st.session_state[key] = payload[key]
+
+    if "scenario_name" in payload:
+        st.session_state["analysis_name"] = payload["scenario_name"]
+
+    assets = payload.get("assets", {})
+    if isinstance(assets, dict):
+        for asset_key, values in assets.items():
+            if not isinstance(values, dict):
+                continue
+            mapping = {
+                "display_name": f"{asset_key}_display_name",
+                "purchase_price": f"{asset_key}_purchase_price",
+                "implementation_cost": f"{asset_key}_implementation_cost",
+                "useful_life_years": f"{asset_key}_useful_life_years",
+                "annual_revenue_uplift": f"{asset_key}_annual_revenue_uplift",
+                "annual_cost_savings": f"{asset_key}_annual_cost_savings",
+                "annual_maintenance_cost": f"{asset_key}_annual_maintenance_cost",
+                "residual_value": f"{asset_key}_residual_value",
+            }
+            for source_key, state_key in mapping.items():
+                if source_key in values:
+                    st.session_state[state_key] = values[source_key]
+
+
 def insight_cards(
     comparison: pd.DataFrame,
     recommendation: dict[str, float | str],
@@ -452,6 +481,11 @@ def bar_chart(df: pd.DataFrame, metric: str, title: str, value_title: str, fmt: 
 
 
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+
+if "pending_scenario_payload" in st.session_state:
+    pending_payload = st.session_state.pop("pending_scenario_payload")
+    if isinstance(pending_payload, dict):
+        apply_scenario_payload(pending_payload)
 
 with st.sidebar:
     with st.expander("Actual Assumptions", expanded=True):
@@ -572,7 +606,27 @@ with st.sidebar:
         else:
             try:
                 engine = cached_database_engine(database_url)
+                scenarios = list_scenarios(engine)
                 st.success("Connected to Neon Postgres.")
+
+                if scenarios:
+                    scenario_options = {
+                        f"{row['scenario_name']} - {row['created_at'].strftime('%Y-%m-%d %H:%M')}": row["id"]
+                        for row in scenarios
+                    }
+                    selected_scenario = st.selectbox(
+                        "Load saved scenario",
+                        list(scenario_options.keys()),
+                        key="selected_scenario",
+                    )
+                    if st.button("Load selected scenario", width="stretch"):
+                        payload = load_scenario(engine, int(scenario_options[selected_scenario]))
+                        if payload:
+                            st.session_state["pending_scenario_payload"] = payload
+                            st.success("Scenario loaded.")
+                            st.rerun()
+                else:
+                    st.info("No saved scenarios yet.")
             except Exception as exc:
                 st.error(f"Could not connect to Neon: {exc}")
 
